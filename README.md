@@ -51,7 +51,7 @@ Le site se déploie sur GitHub Pages à chaque push sur `main` (Settings → Pag
 
 ## English
 
-Turn a Google Maps satellite screenshot into a 3D LEGO® brick model with a real parts list. It runs entirely in the browser; the interface is in French and English. Heights are estimated from shadows, since a view from above does not contain them. The analysis makes mistakes (near-black ponds, leafless woods, cranes, ships, very large full car parks): the Fix tool lets you repaint them. Best results: 150 to 500 m across, labels hidden.
+Turn a Google Maps satellite screenshot into a 3D LEGO® brick model with a real parts list. It runs entirely in the browser; the interface is in French and English. Heights are estimated from shadows, since a view from above does not contain them. The analysis makes mistakes (near-black ponds, leafless woods, cranes, ships, very large full car parks): the Correct tool lets you repaint them. Best results: 150 to 500 m across, labels hidden.
 
 ## Crédits
 
