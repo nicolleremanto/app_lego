@@ -25,7 +25,7 @@ export const PALETTE = {
   wall: [15, 19, 71, 28, 84, 378],
   ground: [19, 28, 84, 71, 70], // no dark grey: that is the roads
   grass: [2, 10, 326],
-  water: [272, 1, 321, 322, 73, 3, 378],
+  water: [272, 1, 321, 322, 73, 3],
   road: [72],
   foliage: [2, 10],
   trunk: [70],

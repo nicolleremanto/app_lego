@@ -193,6 +193,8 @@ export function wallFor(roof: number, seed: number): number {
 export function roofColor(c: ArrayLike<number>): number {
   // A dark roof under a blue sky looks slightly blue: it is slate or asphalt.
   if (c[2] < 0 && c[0] < 55 && Math.hypot(c[1], c[2]) < 14) return nearest([c[0], 0, 0], PALETTE.roof);
+  // Purplish means a dark red roof in haze, never blue.
+  if (c[1] > 6 && c[2] < c[1] * 0.6 && c[2] > -c[1]) return nearest(c, [320, 70, 4], 1.5);
   return nearest(c, PALETTE.roof, 1.5);
 }
 

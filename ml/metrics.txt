@@ -1,0 +1,5 @@
+Held-out tiles (every 12th tile, never trained on), threshold 0.5.
+Left: 0.3-0.5 m per pixel (native). Right: twice coarser. bld = buildings, P = precision, R = recall.
+Water is compared with ESA WorldCover (10 m), itself approximate.
+
+FINAL bld IoU 0.629 P 0.81 R 0.73 road IoU 0.500 P 0.65 R 0.68 water IoU 0.766 P 0.90 R 0.84 || bld IoU 0.648 P 0.82 R 0.75 road IoU 0.511 P 0.71 R 0.65 water IoU 0.760 P 0.90 R 0.83
