@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vu du ciel, en briques</title>
+<meta name="description" content="Transformez une capture Google Maps satellite en maquette 3D de briques, avec la liste des pièces.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='5' fill='%23237841'/><circle cx='16' cy='16' r='9' fill='%234B9F4A'/></svg>">
+</head>
+<body>
+<header>
+  <a class="brand" href="./"><i></i><span data-t="title"></span></a>
+  <button id="lang" class="quiet" type="button">FR / EN</button>
+</header>
+<main>
+  <p id="error" role="alert" hidden></p>
+
+  <section id="start">
+    <div class="intro">
+      <h1 data-t="title"></h1>
+      <p class="lead" data-t="lead"></p>
+      <h2 data-t="tips"></h2>
+      <ul><li data-t="tip1"></li><li data-t="tip2"></li><li data-t="tip3"></li></ul>
+    </div>
+    <div>
+      <label id="drop">
+        <input id="file" type="file" accept="image/*">
+        <strong data-t="drop"></strong>
+        <span class="button" data-t="browse"></span>
+        <small data-t="paste"></small>
+      </label>
+      <p class="note" data-t="private"></p>
+      <h2 data-t="try"></h2>
+      <div id="samples"></div>
+    </div>
+  </section>
+
+  <section id="crop" hidden>
+    <div class="stage"><canvas id="cropCanvas" tabindex="0" role="application" aria-labelledby="cropHelp"></canvas></div>
+    <div class="side">
+      <h1 data-t="cropTitle"></h1>
+      <p id="cropHelp" data-t="cropHelp"></p>
+      <label class="field"><span data-t="cropSize"></span><input id="cropSize" type="range" min="20" max="100" value="100"></label>
+      <fieldset id="boards"><legend data-t="board"></legend></fieldset>
+      <button id="go" class="button" type="button" data-t="go"></button>
+      <button class="quiet restart" type="button" data-t="back"></button>
+    </div>
+  </section>
+
+  <section id="busy" hidden aria-live="polite">
+    <div class="studs"><i></i><i></i><i></i><i></i></div>
+    <p data-t="working"></p><small data-t="first"></small>
+  </section>
+
+  <section id="result" hidden>
+    <div class="top">
+      <div id="view">
+        <div class="viewbar">
+          <button id="home" type="button" data-t="home"></button>
+          <button id="above" type="button" data-t="above"></button>
+          <button id="fix" type="button" aria-pressed="false" data-t="fix"></button>
+        </div>
+        <div id="tip" hidden></div>
+        <div id="editor" hidden>
+          <canvas id="editCanvas" tabindex="0" role="application" aria-labelledby="fixHelp"></canvas>
+        </div>
+      </div>
+      <div class="side">
+        <div id="settings">
+          <p class="big"><b id="nPieces"></b> <span data-t="pieces"></span></p>
+          <p id="stats"></p>
+          <p id="check"></p>
+          <label class="field"><span><span data-t="layers"></span> <output id="layerOut"></output></span><input id="layer" type="range" min="0"></label>
+          <label class="field"><span><span data-t="relief"></span> <output id="reliefOut"></output></span><input id="relief" type="range" min="0.4" max="3" step="0.1" value="1"></label>
+          <label class="tick"><input id="trees" type="checkbox" checked><span data-t="trees"></span></label>
+          <label class="tick"><input id="windows" type="checkbox" checked><span data-t="windows"></span></label>
+          <p class="note" id="heightNote"></p>
+          <button id="photo" class="quiet" type="button" data-t="photo"></button>
+          <button class="quiet restart" type="button" data-t="back"></button>
+        </div>
+        <div id="tools" hidden>
+          <p id="fixHelp" data-t="fixHelp"></p>
+          <div id="brushes" role="radiogroup"></div>
+          <div id="selection"></div>
+          <button id="reset" class="quiet" type="button" data-t="reset"></button>
+        </div>
+      </div>
+    </div>
+    <div class="list">
+      <div class="listhead">
+        <h2 data-t="list"></h2>
+        <div class="exports">
+          <button id="xml" type="button" data-t="xml"></button><button id="reb" type="button" data-t="reb"></button>
+          <button id="csv" type="button" data-t="csv"></button><button id="ldr" type="button" data-t="ldr"></button>
+        </div>
+      </div>
+      <p class="note" data-t="listHelp"></p>
+      <div class="scroll"><table><thead><tr><th></th><th data-t="qty"></th><th data-t="part"></th><th data-t="color"></th><th data-t="design"></th><th data-t="element"></th><th data-t="bl"></th></tr></thead><tbody id="rows"></tbody></table></div>
+    </div>
+  </section>
+</main>
+<footer><p data-t="legal"></p><p data-t="credits"></p></footer>
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>
