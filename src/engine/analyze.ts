@@ -28,7 +28,7 @@ export function analyze(rgba: ArrayLike<number>, prob: ArrayLike<number>, S: num
   for (let i = 0; i < P; i++) {
     // The network takes some swimming pools for buildings, but turquoise roofs measure -13 to -16 here, pools -22.
     if (blank) break;
-    if (A[i] < -17 && B[i] < -6 && L[i] > 45) basin[i] = 1;
+    if (A[i] < -11 && B[i] < -6 && L[i] > 45) basin[i] = 1;
     if (isB(i)) continue;
     const road = prob[P + i] > 0.5;
     // Trees in the shade turn blue-green: same lack of red, less yellow.
@@ -37,7 +37,10 @@ export function analyze(rgba: ArrayLike<number>, prob: ArrayLike<number>, S: num
     if (!road && B[i] < -9 && A[i] < -5 && L[i] > 35 && prob[i] < 0.4) pool[i] = 1;
   }
   keepLarge(pool, S, P * 0.00015);
-  keepLarge(basin, S, P * 0.00025, P * 0.008);
+  for (const px of components(basin, S)) {
+    const vivid = px.filter((i) => A[i] < -17).length;
+    if (px.length < P * 0.00025 || px.length > P * 0.008 || vivid < px.length * 0.5) for (const i of px) basin[i] = 0;
+  }
 
   // --- buildings
   const label = split(prob, S);
@@ -259,7 +262,8 @@ function localStd(v: Float32Array, S: number, r: number): Float32Array {
 
 /**
  * The network finds the sheets of water but was taught with coarse maps: it spills over quays and ships, and
- * misses dark ponds. Its answer is refined with the picture, by whole areas: waves, glints and deeper water
+ * hesitates on dark ponds. (Dark ponds it does not see at all look exactly like shaded streets: they are left
+ * to the brush.) Its answer is refined with the picture, by whole areas: waves, glints and deeper water
  * change the lightness of single pixels, not the colour of an area.
  */
 function waterMask(prob: ArrayLike<number>, L: Float32Array, A: Float32Array, B: Float32Array, S: number): Uint8Array {
@@ -273,8 +277,6 @@ function waterMask(prob: ArrayLike<number>, L: Float32Array, A: Float32Array, B:
     // Rippled dark ponds measure 3.5 to 5.5 in roughness and 0.1 to 0.4 in water; tree tops are rougher, at 0.
     else if (!road && a[i] < 0 && ((w > 0.08 && rough[i] < 2 && l[i] < 45 && b[i] < 2)
       || (w > 0.02 && rough[i] < 6 && l[i] < 28 && b[i] < -3))) maybe[i] = 1;
-    // Midnight blue and even: water, whatever the network says, if wide enough (below) not to be a shadow.
-    else if (!road && rough[i] < 6 && l[i] < 20 && b[i] < -7) maybe[i] = 1;
   }
   for (const px of components(sure, S)) {
     if (px.length < P * 0.003) continue;
@@ -293,17 +295,22 @@ function waterMask(prob: ArrayLike<number>, L: Float32Array, A: Float32Array, B:
   keepLarge(ground, S, P * 0.0025);
   for (let i = 0; i < P; i++) if (ground[i]) out[i] = 0;
   // Close the pinholes left by glints: a pixel is in if most of its surroundings are.
-  const filled = majority(maybe, S, 5), core = majority(filled, S, 14);
+  const filled = majority(maybe, S, 5);
   for (const px of components(filled, S)) {
-    let w = 0, wide = 0, edge = 0, roof = 0;
+    let w = 0, edge = 0, roof = 0;
     for (const i of px) {
-      w += prob[2 * P + i]; wide += core[i];
+      w += prob[2 * P + i];
       // What lies 24 pixels away, just outside: a dark area along a building is its shadow.
       for (const j of [i % S >= 24 ? i - 24 : -1, i % S < S - 24 ? i + 24 : -1, i - 24 * S, i + 24 * S])
         if (j >= 0 && j < P && !filled[j]) { edge++; if (prob[j] > 0.5) roof++; }
     }
-    if (roof < edge * 0.12 && ((px.length > P * 0.008 && w > px.length * 0.06) || (px.length > P * 0.004 && wide > px.length * 0.6)))
+    if (roof < edge * 0.12 && px.length > P * 0.008 && w > px.length * 0.06)
       for (const i of px) if (prob[i] <= 0.5) out[i] = 1;
+  }
+  // A dark hole enclosed by water is water.
+  for (const px of components(out.map((v) => 1 - v), S)) {
+    if (px.length > P * 0.05 || px.some((i) => i % S === 0 || i % S === S - 1 || i < S || i >= P - S)) continue;
+    if (px.reduce((t, i) => t + l[i], 0) < 22 * px.length) for (const i of px) if (prob[i] <= 0.5) out[i] = 1;
   }
   return out;
 }

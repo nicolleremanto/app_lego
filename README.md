@@ -23,7 +23,8 @@ La disponibilité et le prix du moment ne sont pas vérifiés.
 
 - **Les hauteurs sont estimées.** Une vue du dessus ne les contient pas. Elles viennent de la longueur des ombres, en supposant un soleil à 45°, ou à défaut de la taille du bâtiment. Le curseur « Relief » et l'outil « Corriger » permettent d'ajuster.
 - **Les façades sont inventées** : leur couleur est choisie pour s'accorder au toit.
-- Bâtiments et routes sont repérés par un petit réseau de neurones ; eau, herbe et arbres par leur couleur et leur texture. Les libellés de Google Maps gênent l'analyse.
+- Bâtiments et routes sont repérés par un petit réseau de neurones ; l'eau par ce réseau puis par sa couleur ; herbe et arbres par leur couleur et leur texture. Les libellés de Google Maps gênent l'analyse.
+- **Ce que l'analyse manque souvent** : les étangs et canaux presque noirs (même couleur qu'une rue à l'ombre), les bois sans feuilles, les grues et les navires. L'outil « Corriger » sert à cela.
 
 ## Développement
 
