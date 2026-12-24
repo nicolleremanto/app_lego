@@ -107,20 +107,26 @@ function drawBoards() {
 
 // ---------------------------------------------------------------- 3. analysis
 let worker: Worker | undefined, job = 0;
+const waiting = new Map<number, { ok: (s: Scene) => void; no: (e: Error) => void }>();
+function dropWorker(why: string) {
+  // The engine caches a failed download: only a new worker can try again.
+  worker?.terminate(); worker = undefined;
+  for (const p of waiting.values()) p.no(new Error(why));
+  waiting.clear();
+}
 function analyse(rgba?: Uint8ClampedArray): Promise<Scene> {
-  worker ??= new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+  if (!worker) {
+    worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (e) => {
+      if (e.data.error) return dropWorker(e.data.error);
+      waiting.get(e.data.id)?.ok(e.data.scene);
+      waiting.delete(e.data.id);
+    };
+    worker.onerror = (e) => dropWorker(e.message);
+  }
   const id = ++job, w = worker;
   return new Promise((ok, no) => {
-    const done = (e: MessageEvent) => {
-      if (e.data.id !== id) return;
-      w.removeEventListener('message', done);
-      if (!e.data.error) return ok(e.data.scene);
-      // The engine caches a failed download: only a new worker can try again.
-      w.terminate(); worker = undefined;
-      no(new Error(e.data.error));
-    };
-    w.addEventListener('message', done);
-    w.onerror = (e) => { worker = undefined; no(new Error(e.message)); };
+    waiting.set(id, { ok, no });
     w.postMessage({ id, model: new URL(`${base}model.onnx`, location.href).href, rgba, n });
   });
 }
@@ -133,7 +139,9 @@ $('go').onclick = async () => {
   g.imageSmoothingQuality = 'high';
   g.drawImage(picture!, crop.x, crop.y, crop.s, crop.s, 0, 0, SIZE, SIZE);
   try {
-    const s = await analyse(g.getImageData(0, 0, SIZE, SIZE).data);
+    const data = g.getImageData(0, 0, SIZE, SIZE).data, other = waiting.size > 0;
+    // If an earlier picture was still in progress, its failure is not ours: try again.
+    const s = await analyse(data).catch((e) => { if (other && mine === run) return analyse(data); throw e; });
     if (mine !== run) return;
     scene = s;
   } catch (e) {
@@ -341,7 +349,10 @@ ec.onkeydown = (e) => {
   const d = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key];
   if (d) { cursor.x = Math.max(0, Math.min(scene!.n - 1, cursor.x + d[0])); cursor.y = Math.max(0, Math.min(scene!.n - 1, cursor.y + d[1])); drawEditor(); }
   else if (e.key === ' ' || e.key === 'Enter') {
-    painting = brush === Cls.Building && selected >= 0 ? selected : -1;
+    // Next to the selected building: extend it. Elsewhere: create one, as with the mouse.
+    const { x, y } = cursor, m = scene!.n;
+    const near = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].some(([X, Y]) => X >= 0 && Y >= 0 && X < m && Y < m && scene!.inst[Y * m + X] === selected);
+    painting = brush === Cls.Building && selected >= 0 && near && scene!.inst[y * m + x] < 0 ? selected : -1;
     stud(cursor.x, cursor.y, painting < 0);
     if (brush !== -1) { rebuild(); drawTools(); }
     drawEditor();

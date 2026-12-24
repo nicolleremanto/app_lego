@@ -47,6 +47,30 @@ describe('analysis', () => {
   });
 });
 
+describe('water', () => {
+  const view = (draw: (x: number, y: number) => [number[], number]) => {
+    const px = new Uint8ClampedArray(S * S * 4), pr = new Float32Array(S * S * 3);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const [c, w] = draw(x, y), i = y * S + x;
+      px.set([...c, 255], i * 4); pr[2 * S * S + i] = w;
+    }
+    return analyze(px, pr, S, 64);
+  };
+  it('does not swallow a quay', () => {
+    const s = view((x, y) => (y < 160 ? [(x >> 3) + (y >> 3) & 1 ? [190, 180, 170] : [120, 90, 80], 0.8] : [[60, 80, 85], 0.95]));
+    expect(s.cls[10 * 64 + 30]).not.toBe(Cls.Water);
+    expect(s.cls[50 * 64 + 30]).toBe(Cls.Water);
+  });
+  it('keeps a dark smooth pond the network doubts about', () => {
+    const s = view((x, y) => (x > 250 && y > 250 ? [[25, 48, 56], 0.17] : [[150, 140, 120], 0]));
+    expect(s.cls[50 * 64 + 50]).toBe(Cls.Water);
+  });
+  it('sees nothing in a plain picture', () => {
+    const s = view(() => [[255, 255, 255], 1]);
+    expect(s.cls.every((c) => c === Cls.Ground)).toBe(true);
+  });
+});
+
 describe('model', () => {
   for (const n of BOARDS) it(`is buildable at ${n} studs`, () => {
     const r = check(build(analyze(rgba, prob, S, n)), n);

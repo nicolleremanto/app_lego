@@ -21,15 +21,18 @@ export function analyze(rgba: ArrayLike<number>, prob: ArrayLike<number>, S: num
   // --- pixel classes
   const isB = (i: number) => prob[i] > 0.5;
   const shadow = new Uint8Array(P), veg = new Uint8Array(P), pool = new Uint8Array(P);
-  const isW = (i: number) => prob[2 * P + i] > 0.5;
+  const wet = waterMask(prob, L, A, B, rough, S);
+  const blank = q(0.98) - q(0.02) < 4; // a plain colour is not a landscape
+  const isW = (i: number) => wet[i] === 1 && !blank;
   const basin = new Uint8Array(P);
   for (let i = 0; i < P; i++) {
     // The network takes some swimming pools for buildings, but no roof is that turquoise.
+    if (blank) break;
     if (A[i] < -12 && B[i] < -8 && L[i] > 45) basin[i] = 1;
     if (isB(i)) continue;
     const road = prob[P + i] > 0.5;
     // Trees in the shade turn blue-green: same lack of red, less yellow.
-    if (A[i] < -4 && (B[i] > 3 || (A[i] < -5.5 && B[i] > -12 && L[i] < 45))) veg[i] = 1;
+    if (A[i] < -4 && (B[i] > 3 || (A[i] < -5.5 && B[i] > -12 && L[i] < 45 && rough[i] > 2.5)) && !isW(i)) veg[i] = 1;
     else if (!isW(i) && L[i] < dark && Math.hypot(A[i], B[i]) < 16) shadow[i] = 1;
     if (!road && B[i] < -9 && A[i] < 2 && L[i] > 35 && prob[i] < 0.4) pool[i] = 1;
   }
@@ -63,7 +66,7 @@ export function analyze(rgba: ArrayLike<number>, prob: ArrayLike<number>, S: num
     const side = Math.sqrt(area[k]);
     // Without a visible shadow: the usual height around, bounded by the size of the footprint.
     let h = heights[k] || (typical ? Math.min(typical, side) : side * 0.35);
-    h = Math.min(h, side * 1.1, typical ? typical * 3 : Infinity) / cell;
+    h = Math.min(h, side * 1.1, typical ? typical * 2 : Infinity) / cell;
     weight += side; volume += side * h;
     const c = [stretch(sum[k * 3] / light[k]) + 4, sum[k * 3 + 1] / light[k], sum[k * 3 + 2] / light[k]];
     const roof = roofColor(c);
@@ -87,7 +90,7 @@ export function analyze(rgba: ArrayLike<number>, prob: ArrayLike<number>, S: num
     const x0 = Math.floor(cx * cell), x1 = Math.max(x0 + 1, Math.floor((cx + 1) * cell));
     const y0 = Math.floor(cy * cell), y1 = Math.max(y0 + 1, Math.floor((cy + 1) * cell));
     const tot = (x1 - x0) * (y1 - y0);
-    let b = 0, road = 0, w = 0, t = 0, g = 0, sh = 0, o = 0;
+    let swim = 0, b = 0, road = 0, w = 0, t = 0, g = 0, sh = 0, o = 0;
     let sun = 0;
     const s = [0, 0, 0], all = [0, 0, 0], r = [0, 0, 0];
     const votes = new Map<number, number>();
@@ -95,7 +98,7 @@ export function analyze(rgba: ArrayLike<number>, prob: ArrayLike<number>, S: num
       const i = y * S + x;
       all[0] += L[i]; all[1] += A[i]; all[2] += B[i];
       const k = label.id[i];
-      if (basin[i]) { w++; s[0] += L[i]; s[1] += A[i]; s[2] += B[i]; continue; }
+      if (basin[i]) { swim++; w++; s[0] += L[i]; s[1] += A[i]; s[2] += B[i]; continue; }
       if (k >= 0) {
         const p = paint(i);
         sun += p; r[0] += L[i] * p; r[1] += A[i] * p; r[2] += B[i] * p;
@@ -111,7 +114,8 @@ export function analyze(rgba: ArrayLike<number>, prob: ArrayLike<number>, S: num
     const m = lit > 0 ? s.map((v) => v / lit) : all.map((v) => v / tot);
     mean.set(all.map((v) => v / tot), c * 3);
     if (b) top.set(r.map((v) => v / sun), c * 3);
-    if (b >= tot * 0.5) {
+    if (swim >= tot * 0.25) cls[c] = Cls.Water;
+    else if (b >= tot * 0.5) {
       cls[c] = Cls.Building;
       inst[c] = [...votes].sort((p, r) => r[1] - p[1])[0][0];
     } else if (w >= tot * 0.45) cls[c] = Cls.Water;
@@ -253,7 +257,58 @@ function localStd(v: Float32Array, S: number, r: number): Float32Array {
   return out;
 }
 
+/**
+ * The network finds the sheets of water but was taught with coarse maps: it spills over quays and ships, and
+ * hesitates on dark ponds. Its answer is refined with the picture, one sheet at a time.
+ */
+function waterMask(prob: ArrayLike<number>, L: Float32Array, A: Float32Array, B: Float32Array, rough: Float32Array, S: number): Uint8Array {
+  const P = S * S, out = new Uint8Array(P), sure = new Uint8Array(P), maybe = new Uint8Array(P);
+  for (let i = 0; i < P; i++) {
+    const w = prob[2 * P + i];
+    if (prob[i] > 0.5) continue;
+    if (w > 0.5) sure[i] = 1;
+    // Rippled dark ponds measure 3.5 to 5.5 in roughness and 0.1 to 0.4 in water; tree tops are rougher, at 0.
+    else if (prob[P + i] < 0.4 && A[i] < 0 && ((w > 0.08 && rough[i] < 2 && L[i] < 45 && B[i] < 2)
+      || (w > 0.02 && rough[i] < 6 && L[i] < 28 && B[i] < -3))) maybe[i] = 1;
+  }
+  const middle = (px: number[], v: Float32Array) => px.map((i) => v[i]).sort((a, b) => a - b)[px.length >> 1];
+  for (const px of components(sure, S)) {
+    if (px.length < P * 0.003) continue;
+    const calm = px.filter((i) => rough[i] < 2.5), ref = calm.length > px.length * 0.15 ? calm : px;
+    const l = middle(ref, L), a = middle(ref, A), b = middle(ref, B);
+    for (const i of px) {
+      // Not the colour of this water, or as busy as a dock: solid ground.
+      const d = Math.hypot((L[i] - l) * 0.8, A[i] - a, B[i] - b);
+      if (d < 9 || (d < 18 && rough[i] < 5)) out[i] = 1;
+    }
+  }
+  // Close the pinholes left by glints: a pixel is in if most of its surroundings are.
+  const filled = majority(maybe, S, 5);
+  for (const px of components(filled, S)) {
+    let w = 0;
+    for (const i of px) w += prob[2 * P + i];
+    if (px.length > P * 0.008 && w > px.length * 0.06) for (const i of px) if (prob[i] <= 0.5) out[i] = 1;
+  }
+  return out;
+}
+
+function majority(mask: Uint8Array, S: number, r: number): Uint8Array {
+  const W = S + 1, sum = new Int32Array(W * W), out = new Uint8Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++)
+    sum[(y + 1) * W + x + 1] = mask[y * S + x] + sum[y * W + x + 1] + sum[(y + 1) * W + x] - sum[y * W + x];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), x1 = Math.min(S, x + r + 1), y1 = Math.min(S, y + r + 1);
+    const m = sum[y1 * W + x1] - sum[y0 * W + x1] - sum[y1 * W + x0] + sum[y0 * W + x0];
+    if (m * 2 > (x1 - x0) * (y1 - y0)) out[y * S + x] = 1;
+  }
+  return out;
+}
+
 function keepLarge(mask: Uint8Array, S: number, min: number, max = Infinity) {
+  for (const px of components(mask, S)) if (px.length < min || px.length > max) for (const p of px) mask[p] = 0;
+}
+
+function* components(mask: Uint8Array, S: number): Generator<number[]> {
   const seen = new Uint8Array(mask.length);
   for (let i = 0; i < mask.length; i++) {
     if (!mask[i] || seen[i]) continue;
@@ -264,7 +319,7 @@ function keepLarge(mask: Uint8Array, S: number, min: number, max = Infinity) {
       for (const j of [x ? p - 1 : -1, x < S - 1 ? p + 1 : -1, p - S, p + S])
         if (j >= 0 && j < mask.length && mask[j] && !seen[j]) { seen[j] = 1; px.push(j); }
     }
-    if (px.length < min || px.length > max) for (const p of px) mask[p] = 0;
+    yield px;
   }
 }
 
