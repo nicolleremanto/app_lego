@@ -61,6 +61,15 @@ describe('water', () => {
     expect(s.cls[10 * 64 + 30]).not.toBe(Cls.Water);
     expect(s.cls[50 * 64 + 30]).toBe(Cls.Water);
   });
+  it('grows no tree on a rough green sea with a darker patch', () => {
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
+    const s = view((x, y) => {
+      const k = (x > 200 && x < 320 ? 0.7 : 1) * (0.6 + 0.8 * rnd());
+      return [[40 * k, 90 * k, 80 * k], 0.95];
+    });
+    expect(s.cls.every((c) => c === Cls.Water)).toBe(true);
+  });
   it('keeps a dark smooth pond the network doubts about', () => {
     const s = view((x, y) => (x > 250 && y > 250 ? [[25, 48, 56], 0.17] : [[150, 140, 120], 0]));
     expect(s.cls[50 * 64 + 50]).toBe(Cls.Water);

@@ -21,23 +21,23 @@ export function analyze(rgba: ArrayLike<number>, prob: ArrayLike<number>, S: num
   // --- pixel classes
   const isB = (i: number) => prob[i] > 0.5;
   const shadow = new Uint8Array(P), veg = new Uint8Array(P), pool = new Uint8Array(P);
-  const wet = waterMask(prob, L, A, B, rough, S);
+  const wet = waterMask(prob, L, A, B, S);
   const blank = q(0.98) - q(0.02) < 4; // a plain colour is not a landscape
   const isW = (i: number) => wet[i] === 1 && !blank;
   const basin = new Uint8Array(P);
   for (let i = 0; i < P; i++) {
-    // The network takes some swimming pools for buildings, but no roof is that turquoise.
+    // The network takes some swimming pools for buildings, but turquoise roofs measure -13 to -16 here, pools -22.
     if (blank) break;
-    if (A[i] < -12 && B[i] < -8 && L[i] > 45) basin[i] = 1;
+    if (A[i] < -17 && B[i] < -6 && L[i] > 45) basin[i] = 1;
     if (isB(i)) continue;
     const road = prob[P + i] > 0.5;
     // Trees in the shade turn blue-green: same lack of red, less yellow.
     if (A[i] < -4 && (B[i] > 3 || (A[i] < -5.5 && B[i] > -12 && L[i] < 45 && rough[i] > 2.5)) && !isW(i)) veg[i] = 1;
     else if (!isW(i) && L[i] < dark && Math.hypot(A[i], B[i]) < 16) shadow[i] = 1;
-    if (!road && B[i] < -9 && A[i] < 2 && L[i] > 35 && prob[i] < 0.4) pool[i] = 1;
+    if (!road && B[i] < -9 && A[i] < -5 && L[i] > 35 && prob[i] < 0.4) pool[i] = 1;
   }
   keepLarge(pool, S, P * 0.00015);
-  keepLarge(basin, S, P * 0.00015, P * 0.004);
+  keepLarge(basin, S, P * 0.00025, P * 0.008);
 
   // --- buildings
   const label = split(prob, S);
@@ -259,35 +259,62 @@ function localStd(v: Float32Array, S: number, r: number): Float32Array {
 
 /**
  * The network finds the sheets of water but was taught with coarse maps: it spills over quays and ships, and
- * hesitates on dark ponds. Its answer is refined with the picture, one sheet at a time.
+ * misses dark ponds. Its answer is refined with the picture, by whole areas: waves, glints and deeper water
+ * change the lightness of single pixels, not the colour of an area.
  */
-function waterMask(prob: ArrayLike<number>, L: Float32Array, A: Float32Array, B: Float32Array, rough: Float32Array, S: number): Uint8Array {
-  const P = S * S, out = new Uint8Array(P), sure = new Uint8Array(P), maybe = new Uint8Array(P);
+function waterMask(prob: ArrayLike<number>, L: Float32Array, A: Float32Array, B: Float32Array, S: number): Uint8Array {
+  const P = S * S, out = new Uint8Array(P), sure = new Uint8Array(P), maybe = new Uint8Array(P), solid = new Uint8Array(P);
+  const l = blur(L, S, 4), a = blur(A, S, 4), b = blur(B, S, 4), rough = localStd(L, S, 4);
+  const empty = (i: number) => l[i] < 1.5; // no picture there
   for (let i = 0; i < P; i++) {
-    const w = prob[2 * P + i];
-    if (prob[i] > 0.5) continue;
+    if (prob[i] > 0.5 || empty(i)) continue;
+    const w = prob[2 * P + i], road = prob[P + i] > 0.4;
     if (w > 0.5) sure[i] = 1;
     // Rippled dark ponds measure 3.5 to 5.5 in roughness and 0.1 to 0.4 in water; tree tops are rougher, at 0.
-    else if (prob[P + i] < 0.4 && A[i] < 0 && ((w > 0.08 && rough[i] < 2 && L[i] < 45 && B[i] < 2)
-      || (w > 0.02 && rough[i] < 6 && L[i] < 28 && B[i] < -3))) maybe[i] = 1;
+    else if (!road && a[i] < 0 && ((w > 0.08 && rough[i] < 2 && l[i] < 45 && b[i] < 2)
+      || (w > 0.02 && rough[i] < 6 && l[i] < 28 && b[i] < -3))) maybe[i] = 1;
+    // Midnight blue and even: water, whatever the network says, if wide enough (below) not to be a shadow.
+    else if (!road && rough[i] < 6 && l[i] < 20 && b[i] < -7) maybe[i] = 1;
   }
-  const middle = (px: number[], v: Float32Array) => px.map((i) => v[i]).sort((a, b) => a - b)[px.length >> 1];
   for (const px of components(sure, S)) {
     if (px.length < P * 0.003) continue;
-    const calm = px.filter((i) => rough[i] < 2.5), ref = calm.length > px.length * 0.15 ? calm : px;
-    const l = middle(ref, L), a = middle(ref, A), b = middle(ref, B);
+    // The reference is the calmest part of the sheet.
+    const calm = px.slice().sort((i, j) => rough[i] - rough[j]).slice(0, Math.ceil(px.length * 0.5));
+    const middle = (v: Float32Array) => calm.map((i) => v[i]).sort((x, y) => x - y)[calm.length >> 1];
+    const ml = middle(l), ma = middle(a), mb = middle(b);
+    const wave = Math.max(7, 2.5 * middle(rough));
     for (const i of px) {
-      // Not the colour of this water, or as busy as a dock: solid ground.
-      const d = Math.hypot((L[i] - l) * 0.8, A[i] - a, B[i] - b);
-      if (d < 9 || (d < 18 && rough[i] < 5)) out[i] = 1;
+      out[i] = 1;
+      // Solid ground is clearly lighter than the water, or of another colour. Darker of the same hue is deeper water.
+      if (l[i] - ml > wave || Math.hypot(a[i] - ma, b[i] - mb) > 11) solid[i] = 1;
     }
   }
+  const ground = majority(solid, S, 3);
+  keepLarge(ground, S, P * 0.0025);
+  for (let i = 0; i < P; i++) if (ground[i]) out[i] = 0;
   // Close the pinholes left by glints: a pixel is in if most of its surroundings are.
-  const filled = majority(maybe, S, 5);
+  const filled = majority(maybe, S, 5), core = majority(filled, S, 14);
   for (const px of components(filled, S)) {
-    let w = 0;
-    for (const i of px) w += prob[2 * P + i];
-    if (px.length > P * 0.008 && w > px.length * 0.06) for (const i of px) if (prob[i] <= 0.5) out[i] = 1;
+    let w = 0, wide = 0, edge = 0, roof = 0;
+    for (const i of px) {
+      w += prob[2 * P + i]; wide += core[i];
+      // What lies 24 pixels away, just outside: a dark area along a building is its shadow.
+      for (const j of [i % S >= 24 ? i - 24 : -1, i % S < S - 24 ? i + 24 : -1, i - 24 * S, i + 24 * S])
+        if (j >= 0 && j < P && !filled[j]) { edge++; if (prob[j] > 0.5) roof++; }
+    }
+    if (roof < edge * 0.12 && ((px.length > P * 0.008 && w > px.length * 0.06) || (px.length > P * 0.004 && wide > px.length * 0.6)))
+      for (const i of px) if (prob[i] <= 0.5) out[i] = 1;
+  }
+  return out;
+}
+
+function blur(v: Float32Array, S: number, r: number): Float32Array {
+  const W = S + 1, sum = new Float64Array(W * W), out = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++)
+    sum[(y + 1) * W + x + 1] = v[y * S + x] + sum[y * W + x + 1] + sum[(y + 1) * W + x] - sum[y * W + x];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const x0 = Math.max(0, x - r), y0 = Math.max(0, y - r), x1 = Math.min(S, x + r + 1), y1 = Math.min(S, y + r + 1);
+    out[y * S + x] = (sum[y1 * W + x1] - sum[y0 * W + x1] - sum[y1 * W + x0] + sum[y0 * W + x0]) / ((x1 - x0) * (y1 - y0));
   }
   return out;
 }
